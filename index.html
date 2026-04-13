@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基金涨跌幅实时查询</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .search-box {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            margin-bottom: 24px;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 12px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 14px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 12px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        button {
+            padding: 14px 28px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .search-results {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            margin-bottom: 24px;
+            display: none;
+        }
+
+        .search-results h3 {
+            margin-bottom: 16px;
+            color: #333;
+        }
+
+        .result-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .result-item {
+            padding: 12px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .result-item:hover {
+            background-color: #f5f5f5;
+        }
+
+        .result-item .code {
+            color: #667eea;
+            font-weight: 600;
+            font-family: monospace;
+        }
+
+        .result-item .name {
+            color: #333;
+        }
+
+        .fund-detail {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            display: none;
+        }
+
+        .fund-detail h2 {
+            margin-bottom: 8px;
+            color: #333;
+        }
+
+        .fund-code {
+            color: #666;
+            margin-bottom: 20px;
+        }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .detail-item {
+            background: #f8f9fa;
+            padding: 16px;
+            border-radius: 12px;
+        }
+
+        .detail-item .label {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 4px;
+        }
+
+        .detail-item .value {
+            font-size: 24px;
+            font-weight: 700;
+            color: #333;
+        }
+
+        .detail-item .value.up {
+            color: #f44336;
+        }
+
+        .detail-item .value.down {
+            color: #4caf50;
+        }
+
+        .detail-item .value.flat {
+            color: #999;
+        }
+
+        .update-time {
+            margin-top: 20px;
+            text-align: center;
+            color: #999;
+            font-size: 13px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+        }
+
+        .tips {
+            background: white;
+            border-radius: 16px;
+            padding: 20px 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            color: #666;
+            font-size: 14px;
+        }
+
+        .tips h4 {
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        @media (max-width: 600px) {
+            .input-group {
+                flex-direction: column;
+            }
+            
+            .detail-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📊 基金涨跌幅实时查询</h1>
+        
+        <div class="search-box">
+            <div class="input-group">
+                <input type="text" id="searchInput" placeholder="输入基金代码（如：161725）" autofocus>
+                <button onclick="searchFund()">查询</button>
+            </div>
+        </div>
+
+        <div class="fund-detail" id="fundDetail">
+            <h2 id="fundName">-</h2>
+            <div class="fund-code">基金代码：<span id="fundCode">-</span></div>
+            
+            <div class="detail-grid">
+                <div class="detail-item">
+                    <div class="label">估算涨跌幅</div>
+                    <div class="value" id="fundGszzl">-</div>
+                </div>
+                <div class="detail-item">
+                    <div class="label">估算净值</div>
+                    <div class="value" id="fundGsz">-</div>
+                </div>
+                <div class="detail-item">
+                    <div class="label">昨日净值</div>
+                    <div class="value" id="fundDwjz">-</div>
+                </div>
+                <div class="detail-item">
+                    <div class="label">净值日期</div>
+                    <div class="value" id="fundJzrq" style="font-size: 18px;">-</div>
+                </div>
+            </div>
+            
+            <div class="update-time" id="updateTime">-</div>
+        </div>
+
+        <div class="tips">
+            <h4>💡 使用提示</h4>
+            <ul style="margin-left: 20px; margin-top: 8px;">
+                <li>请输入6位基金代码进行查询（如：161725）</li>
+                <li>估值数据仅在交易时段更新，QDII基金可能无实时估值</li>
+                <li>数据来源：天天基金网</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // 回车搜索
+        document.getElementById('searchInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                searchFund();
+            }
+        });
+
+        // 查询基金详情（纯前端版本，直接调用天天基金API）
+        async function searchFund() {
+            const code = document.getElementById('searchInput').value.trim();
+            if (!code) {
+                alert('请输入基金代码');
+                return;
+            }
+
+            if (!/^\d{6}$/.test(code)) {
+                alert('请输入正确的6位基金代码');
+                return;
+            }
+
+            const fundDetail = document.getElementById('fundDetail');
+            fundDetail.style.display = 'block';
+
+            // 显示加载状态
+            document.getElementById('fundName').textContent = '加载中...';
+            document.getElementById('fundCode').textContent = code;
+            document.getElementById('fundGszzl').textContent = '-';
+            document.getElementById('fundGsz').textContent = '-';
+            document.getElementById('fundDwjz').textContent = '-';
+            document.getElementById('fundJzrq').textContent = '-';
+            document.getElementById('updateTime').textContent = '-';
+
+            try {
+                // 使用 JSONP 方式调用天天基金 API
+                const callbackName = 'jsonpCallback_' + Date.now();
+                const url = `https://fundgz.1234567.com.cn/js/${code}.js?rt=${Date.now()}&callback=${callbackName}`;
+                
+                // 创建 script 标签
+                const script = document.createElement('script');
+                script.src = url;
+                
+                const result = await new Promise((resolve, reject) => {
+                    window[callbackName] = function(data) {
+                        resolve(data);
+                        delete window[callbackName];
+                        document.head.removeChild(script);
+                    };
+                    
+                    script.onerror = function() {
+                        reject(new Error('请求失败'));
+                        delete window[callbackName];
+                        document.head.removeChild(script);
+                    };
+                    
+                    document.head.appendChild(script);
+                });
+
+                if (!result || !result.name) {
+                    document.getElementById('fundName').textContent = '未找到该基金';
+                    return;
+                }
+
+                // 更新显示
+                document.getElementById('fundName').textContent = result.name || '-';
+                document.getElementById('fundCode').textContent = result.fundcode || code;
+
+                // 涨跌幅
+                const gszzlEl = document.getElementById('fundGszzl');
+                const gszzl = parseFloat(result.gszzl) || 0;
+                gszzlEl.textContent = (gszzl >= 0 ? '+' : '') + gszzl.toFixed(2) + '%';
+                gszzlEl.className = 'value ' + (gszzl > 0 ? 'up' : gszzl < 0 ? 'down' : 'flat');
+
+                document.getElementById('fundGsz').textContent = result.gsz || '-';
+                document.getElementById('fundDwjz').textContent = result.dwjz || '-';
+                document.getElementById('fundJzrq').textContent = result.jzrq || '-';
+                document.getElementById('updateTime').textContent = `估值时间：${result.gztime || '-'}`;
+
+            } catch (err) {
+                document.getElementById('fundName').textContent = '查询失败';
+                document.getElementById('fundCode').textContent = code;
+                document.getElementById('fundGszzl').textContent = err.message;
+            }
+        }
+    </script>
+</body>
+</html>
