@@ -85,6 +85,8 @@
             box-shadow: 0 10px 40px rgba(0,0,0,0.2);
             margin-bottom: 24px;
             display: none;
+            max-height: 400px;
+            overflow-y: auto;
         }
 
         .search-results h3 {
@@ -105,6 +107,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            border-bottom: 1px solid #eee;
         }
 
         .result-item:hover {
@@ -119,6 +122,8 @@
 
         .result-item .name {
             color: #333;
+            flex: 1;
+            margin-left: 12px;
         }
 
         .fund-detail {
@@ -210,6 +215,12 @@
             margin-bottom: 8px;
         }
 
+        .search-status {
+            padding: 8px 16px;
+            color: #666;
+            font-size: 14px;
+        }
+
         @media (max-width: 600px) {
             .input-group {
                 flex-direction: column;
@@ -227,9 +238,15 @@
         
         <div class="search-box">
             <div class="input-group">
-                <input type="text" id="searchInput" placeholder="输入基金代码（如：161725）" autofocus>
-                <button onclick="searchFund()">查询</button>
+                <input type="text" id="searchInput" placeholder="输入基金名称或代码（如：招商白酒、161725）" autofocus>
+                <button onclick="searchFund()">搜索</button>
             </div>
+        </div>
+
+        <div class="search-results" id="searchResults">
+            <h3>搜索结果 <span id="resultCount"></span></h3>
+            <div class="search-status" id="searchStatus"></div>
+            <div class="result-list" id="resultList"></div>
         </div>
 
         <div class="fund-detail" id="fundDetail">
@@ -261,7 +278,8 @@
         <div class="tips">
             <h4>💡 使用提示</h4>
             <ul style="margin-left: 20px; margin-top: 8px;">
-                <li>请输入6位基金代码进行查询（如：161725）</li>
+                <li>支持基金名称模糊搜索，如输入"白酒"可搜索所有白酒相关基金</li>
+                <li>也支持直接输入6位基金代码精确查询</li>
                 <li>估值数据仅在交易时段更新，QDII基金可能无实时估值</li>
                 <li>数据来源：天天基金网</li>
             </ul>
@@ -269,6 +287,10 @@
     </div>
 
     <script>
+        // 基金列表缓存
+        let fundList = null;
+        let fundListLoading = false;
+
         // 回车搜索
         document.getElementById('searchInput').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') {
@@ -276,21 +298,139 @@
             }
         });
 
-        // 查询基金详情（纯前端版本，直接调用天天基金API）
+        // 加载基金列表（使用CORS代理）
+        async function loadFundList() {
+            if (fundList) return fundList;
+            if (fundListLoading) {
+                // 等待加载完成
+                while (fundListLoading) {
+                    await new Promise(r => setTimeout(r, 100));
+                }
+                return fundList;
+            }
+
+            fundListLoading = true;
+            const statusEl = document.getElementById('searchStatus');
+            statusEl.textContent = '正在加载基金列表...';
+
+            try {
+                // 使用多个CORS代理备选
+                const corsProxies = [
+                    'https://api.allorigins.win/raw?url=',
+                    'https://corsproxy.io/?',
+                    'https://api.codetool.top/proxy?url='
+                ];
+
+                const fundListUrl = 'http://fund.eastmoney.com/js/fundcode_search.js';
+                let data = null;
+
+                for (const proxy of corsProxies) {
+                    try {
+                        const res = await fetch(proxy + encodeURIComponent(fundListUrl));
+                        if (res.ok) {
+                            const text = await res.text();
+                            // 提取数组部分
+                            const match = text.match(/\[\[.*\]\]/s);
+                            if (match) {
+                                data = eval(match[0]);
+                                break;
+                            }
+                        }
+                    } catch (e) {
+                        console.log('Proxy failed:', proxy, e);
+                    }
+                }
+
+                if (!data) {
+                    throw new Error('无法加载基金列表');
+                }
+
+                fundList = {};
+                for (const item of data) {
+                    const code = item[0];
+                    const name = item[2];
+                    fundList[code] = name;
+                }
+
+                statusEl.textContent = `已加载 ${Object.keys(fundList).length} 只基金`;
+                return fundList;
+            } catch (err) {
+                statusEl.textContent = '基金列表加载失败，请直接使用代码查询';
+                console.error(err);
+                return null;
+            } finally {
+                fundListLoading = false;
+            }
+        }
+
+        // 搜索基金
         async function searchFund() {
-            const code = document.getElementById('searchInput').value.trim();
-            if (!code) {
-                alert('请输入基金代码');
+            const input = document.getElementById('searchInput').value.trim();
+            if (!input) {
+                alert('请输入基金名称或代码');
                 return;
             }
 
-            if (!/^\d{6}$/.test(code)) {
-                alert('请输入正确的6位基金代码');
-                return;
-            }
-
+            const searchResults = document.getElementById('searchResults');
             const fundDetail = document.getElementById('fundDetail');
+            const resultList = document.getElementById('resultList');
+
+            // 如果是纯数字，直接查询
+            if (/^\d{6}$/.test(input)) {
+                fundDetail.style.display = 'none';
+                searchResults.style.display = 'none';
+                await queryFund(input);
+                return;
+            }
+
+            // 模糊搜索
+            searchResults.style.display = 'block';
+            fundDetail.style.display = 'none';
+            resultList.innerHTML = '<div class="loading">搜索中...</div>';
+
+            try {
+                const funds = await loadFundList();
+                
+                if (!funds) {
+                    resultList.innerHTML = '<div class="error">基金列表加载失败，请直接输入6位代码查询</div>';
+                    return;
+                }
+
+                // 搜索匹配的基金
+                const results = [];
+                const inputLower = input.toLowerCase();
+                
+                for (const [code, name] of Object.entries(funds)) {
+                    if (name.includes(input) || code.includes(input)) {
+                        results.push({ code, name });
+                        if (results.length >= 50) break; // 限制结果数量
+                    }
+                }
+
+                if (results.length > 0) {
+                    document.getElementById('resultCount').textContent = `(共 ${results.length} 条)`;
+                    resultList.innerHTML = results.map(item => `
+                        <div class="result-item" onclick="queryFund('${item.code}')">
+                            <span class="name">${item.name}</span>
+                            <span class="code">${item.code}</span>
+                        </div>
+                    `).join('');
+                } else {
+                    document.getElementById('resultCount').textContent = '';
+                    resultList.innerHTML = '<div style="padding: 20px; text-align: center; color: #999;">未找到匹配的基金</div>';
+                }
+            } catch (err) {
+                resultList.innerHTML = `<div class="error">搜索失败：${err.message}</div>`;
+            }
+        }
+
+        // 查询基金详情
+        async function queryFund(code) {
+            const fundDetail = document.getElementById('fundDetail');
+            const searchResults = document.getElementById('searchResults');
+
             fundDetail.style.display = 'block';
+            searchResults.style.display = 'none';
 
             // 显示加载状态
             document.getElementById('fundName').textContent = '加载中...';
@@ -302,49 +442,52 @@
             document.getElementById('updateTime').textContent = '-';
 
             try {
-                // 使用 JSONP 方式调用天天基金 API
-                const callbackName = 'jsonpCallback_' + Date.now();
-                const url = `https://fundgz.1234567.com.cn/js/${code}.js?rt=${Date.now()}&callback=${callbackName}`;
-                
-                // 创建 script 标签
-                const script = document.createElement('script');
-                script.src = url;
-                
-                const result = await new Promise((resolve, reject) => {
-                    window[callbackName] = function(data) {
-                        resolve(data);
-                        delete window[callbackName];
-                        document.head.removeChild(script);
-                    };
-                    
-                    script.onerror = function() {
-                        reject(new Error('请求失败'));
-                        delete window[callbackName];
-                        document.head.removeChild(script);
-                    };
-                    
-                    document.head.appendChild(script);
-                });
+                // 使用CORS代理调用天天基金API
+                const corsProxies = [
+                    'https://api.allorigins.win/raw?url=',
+                    'https://corsproxy.io/?',
+                    'https://api.codetool.top/proxy?url='
+                ];
 
-                if (!result || !result.name) {
-                    document.getElementById('fundName').textContent = '未找到该基金';
+                const fundApiUrl = `http://fundgz.1234567.com.cn/js/${code}.js`;
+                let data = null;
+
+                for (const proxy of corsProxies) {
+                    try {
+                        const res = await fetch(proxy + encodeURIComponent(fundApiUrl));
+                        if (res.ok) {
+                            const text = await res.text();
+                            // 提取JSON数据
+                            const match = text.match(/jsonpgz\s*\(\s*(\{.*?\})\s*\)/);
+                            if (match) {
+                                data = JSON.parse(match[1]);
+                                break;
+                            }
+                        }
+                    } catch (e) {
+                        console.log('Proxy failed:', proxy, e);
+                    }
+                }
+
+                if (!data || !data.name) {
+                    document.getElementById('fundName').textContent = '未找到该基金或查询失败';
                     return;
                 }
 
                 // 更新显示
-                document.getElementById('fundName').textContent = result.name || '-';
-                document.getElementById('fundCode').textContent = result.fundcode || code;
+                document.getElementById('fundName').textContent = data.name || '-';
+                document.getElementById('fundCode').textContent = data.fundcode || code;
 
                 // 涨跌幅
                 const gszzlEl = document.getElementById('fundGszzl');
-                const gszzl = parseFloat(result.gszzl) || 0;
+                const gszzl = parseFloat(data.gszzl) || 0;
                 gszzlEl.textContent = (gszzl >= 0 ? '+' : '') + gszzl.toFixed(2) + '%';
                 gszzlEl.className = 'value ' + (gszzl > 0 ? 'up' : gszzl < 0 ? 'down' : 'flat');
 
-                document.getElementById('fundGsz').textContent = result.gsz || '-';
-                document.getElementById('fundDwjz').textContent = result.dwjz || '-';
-                document.getElementById('fundJzrq').textContent = result.jzrq || '-';
-                document.getElementById('updateTime').textContent = `估值时间：${result.gztime || '-'}`;
+                document.getElementById('fundGsz').textContent = data.gsz || '-';
+                document.getElementById('fundDwjz').textContent = data.dwjz || '-';
+                document.getElementById('fundJzrq').textContent = data.jzrq || '-';
+                document.getElementById('updateTime').textContent = `估值时间：${data.gztime || '-'}`;
 
             } catch (err) {
                 document.getElementById('fundName').textContent = '查询失败';
